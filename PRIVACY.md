@@ -9,13 +9,18 @@ Per connected chat, in a SQLite file on the operator's server:
 
 - the Telegram chat id, linked to your StudyAtrium account;
 - the API key StudyAtrium issued to the bot for you, **encrypted** at rest;
-- the URL of your StudyAtrium instance and your StudyAtrium user id.
+- the URL of your StudyAtrium instance and your StudyAtrium user id;
+- a marker (chat id and a timestamp) once the bot has told a chat that its reminder times could not
+  be read, so the notice is sent only once. It is deleted with the link.
 
 While you are connecting (`/login`), a short-lived record (ten minutes) holds the one-time
 login state and, after you approve, the pending key and confirmation code. It is deleted when
 the connection completes or fails. If you never finish, it is no longer usable after ten minutes
 and the bot deletes it the next time it starts or another login begins; until then it stays in
 the file.
+
+To send reminders at your own times the bot reads two of your StudyAtrium settings, your session
+reminder minutes and whether session reminders are on, and keeps them in memory only.
 
 The bot keeps no message history and no study data, and it does not log what you ask or what it
 answers. Its operational log (standard output of the container, kept as long as the operator

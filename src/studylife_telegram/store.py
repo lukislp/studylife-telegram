@@ -51,6 +51,10 @@ CREATE TABLE IF NOT EXISTS pending_confirmations (
     attempts INTEGER NOT NULL DEFAULT 0,
     created_at REAL NOT NULL
 );
+CREATE TABLE IF NOT EXISTS reminder_hints (
+    chat_id INTEGER PRIMARY KEY,
+    created_at REAL NOT NULL
+);
 """
 
 # How long a /login has to be completed in. The state is the only thing binding a public callback
@@ -260,14 +264,33 @@ class LinkStore:
                 time.time(),
             ),
         )
+        await self._conn.execute("DELETE FROM reminder_hints WHERE chat_id = ?", (chat_id,))
         await self._conn.commit()
 
     async def unlink(self, chat_id: int) -> bool:
         cursor = await self._conn.execute(
             "DELETE FROM linked_accounts WHERE chat_id = ?", (chat_id,)
         )
+        await self._conn.execute("DELETE FROM reminder_hints WHERE chat_id = ?", (chat_id,))
         await self._conn.commit()
         return cursor.rowcount > 0
+
+    # --- the "reminder times unreadable" hint ---------------------------------------------
+
+    async def reminder_hint_sent(self, chat_id: int) -> bool:
+        async with self._conn.execute(
+            "SELECT 1 FROM reminder_hints WHERE chat_id = ?", (chat_id,)
+        ) as cursor:
+            return await cursor.fetchone() is not None
+
+    async def mark_reminder_hint_sent(self, chat_id: int) -> None:
+        """Remembers that this chat was told to reconnect, so the hint survives a restart. Cleared
+        with the link (unlink, purge, a fresh link): a reconnected chat starts clean."""
+        await self._conn.execute(
+            "INSERT OR REPLACE INTO reminder_hints (chat_id, created_at) VALUES (?, ?)",
+            (chat_id, time.time()),
+        )
+        await self._conn.commit()
 
     async def get(self, chat_id: int) -> LinkedAccount | None:
         async with self._conn.execute(
@@ -333,6 +356,7 @@ class LinkStore:
                 pending_links += cursor.rowcount
             for chat_id in link_chats:
                 await conn.execute("DELETE FROM linked_accounts WHERE chat_id = ?", (chat_id,))
+                await conn.execute("DELETE FROM reminder_hints WHERE chat_id = ?", (chat_id,))
             for chat_id in confirmation_chats:
                 await conn.execute(
                     "DELETE FROM pending_confirmations WHERE chat_id = ?", (chat_id,)
