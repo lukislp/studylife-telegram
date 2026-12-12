@@ -33,9 +33,8 @@ logger = logging.getLogger(__name__)
 SETTINGS_UNREADABLE_STATUSES = frozenset({403, 404, 405})
 
 SETTINGS_UNREADABLE_HINT = (
-    "Your reminder times from StudyAtrium can't be read yet. Reconnect Telegram in StudyAtrium "
-    "(approve the new permission) so your own reminder times apply. Until then the default "
-    "times are used."
+    "Your reminder times from StudyAtrium can't be read yet. Send /login and approve the new "
+    "permission so your own reminder times apply. Until then the default times are used."
 )
 
 
