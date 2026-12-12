@@ -223,3 +223,27 @@ class TestLinksForUser:
         await store.link(2, "b", "https://other.example", "7")
         assert [a.chat_id for a in await store.links_for_user("7", INSTANCE)] == [1]
         assert [a.chat_id for a in await store.links_for_user("7", "https://other.example")] == [2]
+
+
+class TestReminderHint:
+    async def test_is_remembered_per_chat_across_a_reopen(self, tmp_path) -> None:
+        path, key = str(tmp_path / "hint.db"), Fernet.generate_key().decode()
+        first = LinkStore(path, key)
+        await first.open()
+        assert await first.reminder_hint_sent(1) is False
+        await first.mark_reminder_hint_sent(1)
+        await first.close()
+        second = LinkStore(path, key)
+        await second.open()
+        assert await second.reminder_hint_sent(1) is True
+        assert await second.reminder_hint_sent(2) is False
+        await second.close()
+
+    async def test_unlinking_or_relinking_starts_clean(self, store: LinkStore) -> None:
+        await store.link(1, "k", INSTANCE, "u1")
+        await store.mark_reminder_hint_sent(1)
+        await store.link(1, "k2", INSTANCE, "u1")
+        assert await store.reminder_hint_sent(1) is False
+        await store.mark_reminder_hint_sent(1)
+        await store.unlink(1)
+        assert await store.reminder_hint_sent(1) is False

@@ -61,14 +61,23 @@ Two things are deliberate:
 
 ### Reminders
 
-The bot messages you before each planned session, at the same lead times StudyAtrium itself
-uses (`60,30,10,5,3,2,1` minutes by default). This is polled rather than pushed: StudyAtrium
+The bot messages you before each planned session, at **your own** reminder times from
+StudyAtrium (Settings: session reminder minutes, e.g. `60,15`). If you switched session reminders
+off there, the bot sends none. The times are read per chat from `GET /api/settings/reminders` on
+the same refresh interval as the session list, so a change in StudyAtrium applies within
+`REMINDER_REFRESH_SECONDS`. This is polled rather than pushed: StudyAtrium
 publishes no "a session is about to start" event - its webhook catalogue is reactive
 (`session.created` fires when you PLAN a session, not when it comes due), so the bot watches
 the clock itself, exactly as the web app's own client does.
 
 Worth knowing:
 
+- Fallback: a chat whose key cannot read the settings (403: approved before `Settings.GetReminders`
+  existed; 404/405: an older StudyAtrium server) uses the operator's `SESSION_REMINDER_MINUTES`
+  list instead and gets **one** message asking to reconnect (`/login`) and approve the new
+  permission. That hint is remembered in the link database, so it is not repeated after a restart,
+  and is forgotten when the chat unlinks or links again. A temporary error (5xx, network) keeps the
+  last known times and says nothing.
 - The session list is re-read every `REMINDER_REFRESH_SECONDS`, so a session created only a
   few minutes before it starts may miss its earliest lead time.
 - Only the nearest lead is ever sent. After a restart shortly before a session you get one
@@ -123,11 +132,20 @@ Register once through [studyatrium-developers](https://github.com/lukislp/studya
 | --- | --- |
 | Client ID | `studylife-telegram` |
 | Redirect URIs | `https://<your PUBLIC_BASE_URL>/connect/callback` |
-| Scopes | `TimerState.Get`, `TimerState.Save`, `Courses.GetAll`, `Metrics.GetSummary`, `Notes.Create`, `Sessions.GetAll`, `Sessions.GetHistory`, `Sessions.Create` |
+| Scopes | `TimerState.Get`, `TimerState.Save`, `Courses.GetAll`, `Metrics.GetSummary`, `Notes.Create`, `Sessions.GetAll`, `Sessions.GetHistory`, `Sessions.Create`, `Settings.GetReminders` |
 
 The three `Sessions` scopes are what make `/today`, `/agenda` and the reminders possible:
 the metrics API has no daily figure and no upcoming-session list, so both are derived from
-the session data. `Sessions.Create` writes the session a `/stop` produces.
+the session data. `Sessions.Create` writes the session a `/stop` produces. `Settings.GetReminders`
+lets the bot read your own reminder times and on/off switch (`GET /api/settings/reminders`, two
+fields, nothing else from your settings).
+
+**Upgrading an existing registration:** the scopes live on the client registered on your instance,
+not in this bot's code - the bot does not re-register itself on start. Add `Settings.GetReminders`
+to the `studylife-telegram` client through
+[studyatrium-developers](https://github.com/lukislp/studyatrium-developers). Chats that were
+linked earlier hold keys approved without it and keep working on the fallback times (see
+Reminders) until the user sends `/login` again and approves the new permission.
 
 One URI, and only one is needed: the bot always redirects to its own callback. `redirect_uri` is
 validated by **exact** match, so spell it exactly as `PUBLIC_BASE_URL` + `/connect/callback` -
@@ -177,7 +195,7 @@ Rotating it breaks no data, but every chat has to `/login` again.
 | `STUDYLIFE_PURGE_SECRET` | no | Enables account-deletion purges (see below); unset = route answers 503 |
 | `LINK_DB_PATH` | no | SQLite file with the chat→account links (default `/app/data/links.db`) |
 | `STUDYLIFE_TIMEZONE` | no | Zone StudyAtrium's timestamps mean (default `Europe/Berlin`) |
-| `SESSION_REMINDER_MINUTES` | no | Lead times before a session; empty switches reminders off |
+| `SESSION_REMINDER_MINUTES` | no | FALLBACK lead times (default `60,30,10,5,3,2,1`) for chats whose own StudyAtrium reminder settings cannot be read; each user's own times win. Empty: such chats get no reminders |
 | `REMINDER_TICK_SECONDS` | no | How often the clock is checked (default 30) |
 | `REMINDER_REFRESH_SECONDS` | no | How often the session list is re-read (default 300) |
 

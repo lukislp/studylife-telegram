@@ -4,6 +4,7 @@ from pydantic import AnyHttpUrl, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from .instance_guard import InstanceAccess
+from .lead_times import parse_leads
 from .webhook_registry import WebhookEndpoint, parse_endpoints
 
 
@@ -99,8 +100,11 @@ class Settings(BaseSettings):
     # unless told otherwise, so the conversion has to be explicit. See times.parse_local.
     studylife_timezone: str = "Europe/Berlin"
 
-    # Minutes before a planned session to send a reminder, mirroring the default of
-    # UserSettings.SessionReminderMinutes in StudyAtrium itself. Empty switches reminders off.
+    # FALLBACK minutes before a planned session to send a reminder, mirroring the default of
+    # UserSettings.SessionReminderMinutes in StudyAtrium itself. Each chat uses the user's OWN
+    # setting read from StudyAtrium (GET /api/settings/reminders); this list only applies to
+    # chats whose key cannot read it yet (older approval without the scope, older server).
+    # Empty means no reminders for such chats.
     session_reminder_minutes: str = "60,30,10,5,3,2,1"
 
     # How often the reminder loop checks the clock, and how often it re-reads the session list.
@@ -138,21 +142,8 @@ class Settings(BaseSettings):
 
     @property
     def reminder_leads(self) -> tuple[int, ...]:
-        """Lead times, largest first, deduplicated. Unparseable or negative entries are dropped
-        rather than raising, for the same reason as allowed_chat_ids: one typo should cost the
-        reminder it names, not the whole bot."""
-        leads = set()
-        for part in self.session_reminder_minutes.split(","):
-            part = part.strip()
-            if not part:
-                continue
-            try:
-                value = int(part)
-            except ValueError:
-                continue
-            if value >= 0:
-                leads.add(value)
-        return tuple(sorted(leads, reverse=True))
+        """The FALLBACK lead times (see session_reminder_minutes), parsed by lead_times."""
+        return parse_leads(self.session_reminder_minutes)
 
     @property
     def instance_access(self) -> InstanceAccess:

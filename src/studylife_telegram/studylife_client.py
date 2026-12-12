@@ -12,6 +12,8 @@ from typing import Any
 
 import httpx
 
+from .lead_times import ReminderSettings
+
 
 class StudyLifeApiError(Exception):
     """Any non-2xx response, carrying the status so callers can tell a permission problem
@@ -91,6 +93,13 @@ class StudyLifeClient:
         no date window). Used by the reminder loop, which filters to the future itself - there
         is no "upcoming only" endpoint, and /api/sessions/history returns the past."""
         return list((await self._request("GET", "/api/sessions")).json())
+
+    async def get_reminder_settings(self) -> ReminderSettings:
+        """The user's own session-reminder preferences (scope Settings.GetReminders). A key
+        approved before that scope existed gets 403 and an older server 404/405; both surface as
+        StudyLifeApiError for the caller to treat as "not readable"."""
+        payload = (await self._request("GET", "/api/settings/reminders")).json()
+        return ReminderSettings.from_payload(payload if isinstance(payload, dict) else {})
 
     async def get_session_history(
         self, days: int = 2, only_completed: bool = True

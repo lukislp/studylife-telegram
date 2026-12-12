@@ -44,6 +44,7 @@ from .config import Settings
 from .confirmation import Verdict, format_code, looks_like_code
 from .guarded_http import AddressRefused, transport_for
 from .instance_guard import InstanceRefused, normalise_instance
+from .lead_times import ReminderSettings
 from .link_service import KEY_REJECTED_NOTICE, begin_confirmation, confirm, drop_rejected_link
 from .linking import (
     INSTANCE_REFUSED_TEXT,
@@ -56,7 +57,7 @@ from .linking import (
     new_state,
 )
 from .purge import PurgeRequest, purge_account
-from .reminders import ReminderLoop
+from .reminders import SETTINGS_UNREADABLE_HINT, ReminderLoop
 from .store import LinkedAccount, LinkStore, PendingLink
 from .studylife_client import KeyRejectedError, StudyLifeClient
 from .telegram_client import TelegramApiError, TelegramClient
@@ -132,10 +133,12 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         fetch=_fetch_sessions,
         send=lambda chat_id, text: _send(app.state.telegram, chat_id, text),
         tz=app.state.tz,
-        leads=settings.reminder_leads,
+        fallback_leads=settings.reminder_leads,
         tick_seconds=settings.reminder_tick_seconds,
         refresh_seconds=settings.reminder_refresh_seconds,
         on_key_rejected=lambda chat_id: _drop_rejected(app, chat_id),
+        fetch_settings=_fetch_reminder_settings,
+        on_settings_unreadable=lambda chat_id: _hint_reminders_unreadable(app, chat_id),
     )
     app.state.reminders.start()
     try:
@@ -179,6 +182,22 @@ def _client(account: LinkedAccount) -> StudyLifeClient:
 async def _fetch_sessions(account: LinkedAccount) -> list[dict[str, Any]]:
     async with _client(account) as client:
         return await client.list_sessions()
+
+
+async def _fetch_reminder_settings(account: LinkedAccount) -> ReminderSettings:
+    async with _client(account) as client:
+        return await client.get_reminder_settings()
+
+
+async def _hint_reminders_unreadable(app: FastAPI, chat_id: int) -> None:
+    """Tells a chat once - persistently, across restarts - that its own reminder times cannot be
+    read yet and the default times apply. Marked only after the message went out, so a failed
+    send is retried on a later refresh rather than lost."""
+    store = app.state.store
+    if await store.reminder_hint_sent(chat_id):
+        return
+    await app.state.telegram.send_message(chat_id, SETTINGS_UNREADABLE_HINT)
+    await store.mark_reminder_hint_sent(chat_id)
 
 
 async def _drop_rejected(app: FastAPI, chat_id: int) -> None:
